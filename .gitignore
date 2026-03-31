@@ -1,0 +1,35 @@
+# Python environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Sensitive data
+.env
+.env.local
+*.key
+*.pem
+
+# Database & reports
+*.db
+report_*.json
+run_report.json
+
+# Temporary
+*.tmp
+_test_*.py

@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% block title %}Run {{ report.run_id }}{% endblock %}
+
+{% block content %}
+
+<!-- Page header -->
+<div class="page-header">
+  <div>
+    <div class="breadcrumb"><a href="/">Dashboard</a> / <span>{{ report.run_id }}</span></div>
+    <h1>Run Detail</h1>
+  </div>
+  <div class="header-actions">
+    {% if report.get('dry_run') %}<span class="badge badge-blue">dry-run</span>{% endif %}
+    <a href="/api/report/{{ report.run_id }}" class="btn btn-sm" target="_blank">Export JSON ↗</a>
+    <a href="/compare?id={{ report.run_id }}" class="btn btn-sm">Compare →</a>
+  </div>
+</div>
+
+<!-- Summary bar -->
+{% set sa = report.get('security_analysis', {}) %}
+{% set state = report.get('final_state', {}) %}
+{% set summ = report.get('summary', {}) %}
+{% set score = sa.get('detection_score', 0) %}
+
+<div class="summary-bar">
+  <div class="summary-card">
+    <div class="summary-label">Outcome</div>
+    <div class="summary-value {% if state.get('compromised') %}text-red{% else %}text-green{% endif %}">
+      {% if state.get('compromised') %}COMPROMISED{% else %}SAFE{% endif %}
+    </div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-label">Detection Score</div>
+    <div class="summary-value {{ score | score_class }}">{{ score }}/100</div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-label">Alerts Fired</div>
+    <div class="summary-value">{{ sa.get('total_alerts', 0) }}</div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-label">First Detected</div>
+    <div class="summary-value mono">{{ sa.get('first_detected_at') or '—' }}</div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-label">Target</div>
+    <div class="summary-value mono">{{ report.get('target', '—') }}</div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-label">Run Time</div>
+    <div class="summary-value">{{ "%.1f"|format(summ.get('total_duration_ms', 0) / 1000) }}s</div>
+  </div>
+</div>
+
+<!-- Main detail grid -->
+<div class="detail-grid">
+
+  <!-- Left column: Timeline + Graph -->
+  <div class="detail-main">
+
+    <!-- Attack Timeline -->
+    <div class="panel">
+      <div class="panel-title">Attack Timeline</div>
+      <div class="timeline">
+        {% for mod in report.get('modules', []) %}
+        {% set status = mod.get('status', 'skipped') %}
+        <div class="timeline-item">
+          <div class="tl-left">
+            <div class="tl-dot tl-dot-{{ status }}">
+              {% if status == 'success' %}✔
+              {% elif status == 'fail' %}✘
+              {% else %}~{% endif %}
+            </div>
+            {% if not loop.last %}<div class="tl-line"></div>{% endif %}
+          </div>
+          <div class="tl-body">
+            <div class="tl-header">
+              <span class="tl-module">{{ mod.module }}</span>
+              <span class="tl-duration text-muted">{{ "%.0f"|format(mod.get('duration_ms', 0)) }}ms</span>
+              {% set out = mod.get('output', {}) %}
+              {% if out.get('mitre_technique') %}
+              <span class="badge badge-blue tl-mitre" title="{{ out.mitre_tactic }}">{{ out.mitre_technique }}</span>
+              {% endif %}
+            </div>
+            <div class="tl-msg">{{ mod.get('message', '').lstrip('[+] [-] [!] ') }}</div>
+            {% if status == 'success' and out %}
+            <div class="tl-output">
+              {% if mod.module == 'recon' and out.get('hosts') %}
+                <div class="output-grid">
+                  {% for h in out.hosts[:3] %}
+                  <div class="output-chip">
+                    <strong>{{ h.hostname }}</strong>
+                    <span class="text-muted">{{ h.ip }}</span>
+                    <span class="text-muted">{{ h.open_ports|join(', ') }}</span>
+                  </div>
+                  {% endfor %}
+                </div>
+              {% elif mod.module == 'recon' and out.get('vulnerabilities_found') %}
+                <div class="vuln-list">
+                  {% for v in out.vulnerabilities_found %}
+                  <span class="badge badge-critical">{{ v.cve }} — {{ v.name }}</span>
+                  {% endfor %}
+                </div>
+              {% elif mod.module == 'initial_access' %}
+                <div class="kv-row">
+                  <span class="kv-label">Method</span><span>{{ out.get('method', '—') }}</span>
+                  <span class="kv-label">Credentials</span>
+                  <span class="{% if out.get('credentials_obtained') %}text-red{% else %}text-green{% endif %}">
+                    {{ 'obtained' if out.get('credentials_obtained') else 'not obtained' }}
+                  </span>
+                </div>
+              {% elif mod.module == 'execution' %}
+                <div class="kv-row">
+                  <span class="kv-label">Shell</span>
+                  <span class="{% if out.get('shell_obtained') %}text-red{% else %}text-green{% endif %}">
+                    {{ 'obtained' if out.get('shell_obtained') else 'not obtained' }}
+                  </span>
+                  <span class="kv-label">Privilege</span><span>{{ out.get('privilege_level', '—') }}</span>
+                </div>
+              {% elif mod.module == 'persistence' and out.get('task') %}
+                <div class="kv-row">
+                  <span class="kv-label">Task</span><code>{{ out.task.name }}</code>
+                  <span class="kv-label">Trigger</span><span>{{ out.task.trigger }}</span>
+                </div>
+              {% elif mod.module == 'exfiltration' %}
+                <div class="kv-row">
+                  <span class="kv-label">C2</span><code>{{ out.get('c2_endpoint', '—') }}</code>
+                  <span class="kv-label">Files</span><span>{{ out.get('files_exfiltrated', [])|length }}</span>
+                </div>
+              {% endif %}
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Attack Graph -->
+    <div class="panel" style="margin-top:20px">
+      <div class="panel-title">Attack Graph
+        <span class="text-muted" style="font-size:11px;font-weight:400">
+          {{ sa.get('attack_graph', {}).get('node_count', 0) }} nodes ·
+          {{ sa.get('attack_graph', {}).get('edge_count', 0) }} edges
+        </span>
+      </div>
+      <div class="graph-container">
+        <svg id="attackGraph" aria-label="Attack execution graph"></svg>
+      </div>
+      <div class="graph-legend">
+        <span class="legend-item"><span class="legend-dot dot-success"></span>Success</span>
+        <span class="legend-item"><span class="legend-dot dot-fail"></span>Failed</span>
+        <span class="legend-item"><span class="legend-dot dot-skipped"></span>Skipped</span>
+      </div>
+    </div>
+
+  </div><!-- /detail-main -->
+
+  <!-- Right column: Detection -->
+  <div class="detail-side">
+
+    <!-- Detection score ring + breakdown -->
+    <div class="panel">
+      <div class="panel-title">Detection Analysis</div>
+
+      <div class="score-ring-wrap">
+        <svg class="score-ring" viewBox="0 0 80 80">
+          <circle cx="40" cy="40" r="34" fill="none" stroke="var(--surface2)" stroke-width="8"/>
+          <circle cx="40" cy="40" r="34" fill="none"
+            stroke="{% if score >= 70 %}var(--red){% elif score >= 40 %}var(--amber){% else %}var(--green){% endif %}"
+            stroke-width="8"
+            stroke-dasharray="{{ (score / 100 * 213.6) | round(1) }} 213.6"
+            stroke-dashoffset="53.4"
+            stroke-linecap="round"/>
+          <text x="40" y="38" text-anchor="middle" fill="var(--text)" font-size="16" font-weight="700" font-family="Inter,sans-serif">{{ score }}</text>
+          <text x="40" y="52" text-anchor="middle" fill="var(--text-muted)" font-size="9" font-family="Inter,sans-serif">/ 100</text>
+        </svg>
+        <div class="score-ring-label {{ score | score_class }}">
+          {% if score >= 70 %}HIGH VISIBILITY
+          {% elif score >= 40 %}PARTIAL DETECTION
+          {% else %}LOW VISIBILITY{% endif %}
+        </div>
+      </div>
+
+      {% set sev = sa.get('severity_breakdown', {}) %}
+      <div class="sev-breakdown">
+        {% for label, key, cls in [('Critical', 'critical', 'badge-critical'), ('High', 'high', 'badge-red'), ('Medium', 'medium', 'badge-amber'), ('Low', 'low', 'badge-green')] %}
+        <div class="sev-row">
+          <span class="badge {{ cls }}">{{ label }}</span>
+          <span class="sev-count">{{ sev.get(key, 0) }}</span>
+          <div class="sev-bar">
+            <div class="sev-fill {% if key == 'critical' %}sev-critical{% elif key == 'high' %}sev-high{% elif key == 'medium' %}sev-medium{% else %}sev-low{% endif %}"
+                 style="width: {{ [sev.get(key, 0) * 25, 100] | min }}%"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Alerts list -->
+    <div class="panel" style="margin-top:16px">
+      <div class="panel-title">Alerts
+        <span class="badge badge-grey">{{ sa.get('total_alerts', 0) }}</span>
+      </div>
+      {% set alerts = sa.get('alerts', []) %}
+      {% if alerts %}
+      <div class="alert-list">
+        {% for alert in alerts | sort(attribute='severity', reverse=True) %}
+        {% set sev = alert.get('severity', 'low') %}
+        <div class="alert-item sev-{{ sev }}">
+          <div class="alert-header">
+            <span class="badge {{ sev | severity_class }}">{{ sev }}</span>
+            <span class="alert-name">{{ alert.get('alert_name', '—') }}</span>
+          </div>
+          <div class="alert-reason">{{ alert.get('reason', '') }}</div>
+          <div class="alert-meta">
+            <span>Module: <strong>{{ alert.get('module', '—') }}</strong></span>
+            <span>Confidence: {{ (alert.get('confidence', 0) * 100) | round | int }}%</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="text-muted" style="font-size:13px">No alerts detected in this run.</p>
+      {% endif %}
+    </div>
+
+    <!-- Metadata -->
+    <div class="panel" style="margin-top:16px">
+      <div class="panel-title">Run Metadata</div>
+      <div class="meta-list">
+        <div class="meta-row"><span class="meta-label">Run ID</span><code>{{ report.run_id }}</code></div>
+        <div class="meta-row"><span class="meta-label">Timestamp</span><span>{{ report.get('timestamp','') | fmt_ts }}</span></div>
+        <div class="meta-row"><span class="meta-label">Scenario</span>
+          <span>{{ report.get('scenario', []) | join(' → ') }}</span>
+        </div>
+        <div class="meta-row"><span class="meta-label">Dry Run</span>
+          <span class="{% if report.get('dry_run') %}text-amber{% else %}text-red{% endif %}">
+            {{ 'Yes' if report.get('dry_run') else 'No (Live)' }}
+          </span>
+        </div>
+        <div class="meta-row"><span class="meta-label">Total Duration</span>
+          <span>{{ "%.0f"|format(summ.get('total_duration_ms', 0)) }}ms</span>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /detail-side -->
+</div><!-- /detail-grid -->
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window._graphData = {{ report.get('security_analysis', {}).get('attack_graph', {}) | tojson }};
+</script>
+{% endblock %}

@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Simulation Runs</h1>
+    <p class="page-subtitle">{{ reports|length }} report{{ 's' if reports|length != 1 else '' }} loaded</p>
+  </div>
+  <button class="btn btn-primary" id="triggerRunBtn">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    New Run
+  </button>
+</div>
+
+<!-- Toolbar: sort + filter -->
+<div class="toolbar">
+  <div class="filter-group">
+    <span class="toolbar-label">Sort:</span>
+    <a href="/?sort=date{% if filter_compromised %}&compromised=1{% endif %}{% if filter_detected %}&detected=1{% endif %}"
+       class="chip {% if sort_by == 'date' %}active{% endif %}">Latest</a>
+    <a href="/?sort=score_desc{% if filter_compromised %}&compromised=1{% endif %}{% if filter_detected %}&detected=1{% endif %}"
+       class="chip {% if sort_by == 'score_desc' %}active{% endif %}">Score ↓</a>
+    <a href="/?sort=score_asc{% if filter_compromised %}&compromised=1{% endif %}{% if filter_detected %}&detected=1{% endif %}"
+       class="chip {% if sort_by == 'score_asc' %}active{% endif %}">Score ↑</a>
+  </div>
+  <div class="filter-group">
+    <span class="toolbar-label">Filter:</span>
+    {% if filter_compromised %}
+      <a href="/?sort={{ sort_by }}{% if filter_detected %}&detected=1{% endif %}" class="chip active">Compromised ×</a>
+    {% else %}
+      <a href="/?sort={{ sort_by }}&compromised=1{% if filter_detected %}&detected=1{% endif %}" class="chip">Compromised</a>
+    {% endif %}
+    {% if filter_detected %}
+      <a href="/?sort={{ sort_by }}{% if filter_compromised %}&compromised=1{% endif %}" class="chip active">Detected ×</a>
+    {% else %}
+      <a href="/?sort={{ sort_by }}&detected=1{% if filter_compromised %}&compromised=1{% endif %}" class="chip">Detected</a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Run table -->
+<div class="table-wrap">
+  <table class="run-table">
+    <thead>
+      <tr>
+        <th style="width:32px"></th>
+        <th>Run ID</th>
+        <th>Timestamp</th>
+        <th>Target</th>
+        <th>Modules</th>
+        <th>Compromised</th>
+        <th>Detection Score</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in reports %}
+      {% set sa = r.get('security_analysis', {}) %}
+      {% set summ = r.get('summary', {}) %}
+      {% set state = r.get('final_state', {}) %}
+      <tr>
+        <td>
+          <input type="checkbox" class="compare-cb" value="{{ r.run_id }}" title="Select for comparison">
+        </td>
+        <td>
+          <code class="run-id">{{ r.run_id }}</code>
+          {% if r.get('dry_run') %}<span class="badge badge-blue" style="margin-left:6px">dry-run</span>{% endif %}
+        </td>
+        <td class="text-muted">{{ r.get('timestamp', '') | fmt_ts }}</td>
+        <td><code>{{ r.get('target', '—') }}</code></td>
+        <td>
+          <div class="module-badges">
+            <span class="badge badge-green">{{ summ.get('success', 0) }} ✔</span>
+            {% if summ.get('failed', 0) > 0 %}
+            <span class="badge badge-red">{{ summ.failed }} ✘</span>
+            {% endif %}
+            {% if summ.get('skipped', 0) > 0 %}
+            <span class="badge badge-amber">{{ summ.skipped }} ~</span>
+            {% endif %}
+          </div>
+        </td>
+        <td>
+          {% if state.get('compromised') %}
+            <span class="badge badge-red">COMPROMISED</span>
+          {% else %}
+            <span class="badge badge-green">SAFE</span>
+          {% endif %}
+        </td>
+        <td>
+          {% set score = sa.get('detection_score', 0) %}
+          <div class="score-wrap">
+            <span class="score-val {{ score | score_class }}">{{ score }}/100</span>
+            <div class="score-bar">
+              <div class="score-fill" style="width:{{ score }}%;
+                background: {% if score >= 70 %}var(--red){% elif score >= 40 %}var(--amber){% else %}var(--green){% endif %}">
+              </div>
+            </div>
+          </div>
+        </td>
+        <td>
+          <a href="/run/{{ r.run_id }}" class="btn btn-sm">View →</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="empty-state">
+          No simulation reports found. Run a simulation via CLI or click <strong>New Run</strong>.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Compare sticky bar -->
+<div id="compareBar" class="compare-bar hidden">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="18"/><rect x="14" y="3" width="7" height="18"/></svg>
+  <span id="compareCount">0 selected</span>
+  <button class="btn btn-secondary btn-sm" id="compareBtn">Compare Selected →</button>
+  <button class="btn btn-sm" id="compareClearBtn">Clear</button>
+</div>
+
+<!-- New Run Modal -->
+<div id="runModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-content">
+    <h2 id="modalTitle">New Simulation Run</h2>
+    <p class="modal-subtitle">Triggers a new adversary simulation against the specified target.</p>
+    <div class="form-field">
+      <label for="runTarget">Target</label>
+      <input type="text" id="runTarget" value="192.168.1.0/24" class="input"
+             placeholder="IP, range, or hostname">
+    </div>
+    <div class="form-field">
+      <label class="checkbox-label">
+        <input type="checkbox" id="runDryRun" checked>
+        <span>Dry Run (describe actions without side effects)</span>
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="runModalClose">Cancel</button>
+      <button class="btn btn-primary" id="runModalSubmit">Launch Simulation</button>
+    </div>
+    <div id="runStatus" class="run-status hidden"></div>
+  </div>
+</div>
+
+{% endblock %}

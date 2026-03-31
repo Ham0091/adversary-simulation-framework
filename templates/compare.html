@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Compare Runs{% endblock %}
+
+{# Macro must be defined before use — declare at template top level #}
+{% macro _status_badge(status) %}
+  {% if status == 'success' %}
+    <span class="badge badge-green">✔ success</span>
+  {% elif status == 'fail' %}
+    <span class="badge badge-red">✘ fail</span>
+  {% elif status == 'skipped' %}
+    <span class="badge badge-amber">~ skipped</span>
+  {% elif status == 'missing' or status is none %}
+    <span class="badge badge-grey">— n/a</span>
+  {% else %}
+    <span class="badge badge-grey">{{ status }}</span>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1>Compare Runs</h1>
+    <p class="page-subtitle">Select 2–3 simulation runs to compare side by side.</p>
+  </div>
+  {% if selected_ids %}
+  <a href="/compare" class="btn btn-sm">Clear Selection</a>
+  {% endif %}
+</div>
+
+<!-- Run selector grid -->
+<div class="panel" style="margin-bottom:24px">
+  <div class="panel-title">Select Runs
+    <span class="text-muted" style="font-size:11px;font-weight:400">Click to select up to 3</span>
+  </div>
+  <div class="run-selector">
+    {% for r in all_reports %}
+    {% set sa = r.get('security_analysis', {}) %}
+    {% set score = sa.get('detection_score', 0) %}
+    {% set state = r.get('final_state', {}) %}
+    <div class="run-card {% if r.run_id in selected_ids %}selected{% endif %}" data-id="{{ r.run_id }}">
+      <div class="run-card-id">{{ r.run_id }}</div>
+      <div class="run-card-meta">
+        <span class="text-muted">{{ r.get('timestamp','') | fmt_ts }}</span>
+      </div>
+      <div class="run-card-stats">
+        <span class="badge {% if state.get('compromised') %}badge-red{% else %}badge-green{% endif %}">
+          {{ 'COMPROMISED' if state.get('compromised') else 'SAFE' }}
+        </span>
+        <span class="score-val {{ score | score_class }}">{{ score }}/100</span>
+        {% if r.get('dry_run') %}<span class="badge badge-blue">dry-run</span>{% endif %}
+      </div>
+    </div>
+    {% else %}
+    <p class="text-muted">No simulation reports available.</p>
+    {% endfor %}
+  </div>
+  <div class="compare-select-actions">
+    <span id="selectCount" class="text-muted">
+      {{ selected_ids|length }} selected
+    </span>
+    <button class="btn btn-primary" id="compareSubmitBtn"
+      {% if selected_ids|length < 2 %}disabled{% endif %}>
+      Compare {{ selected_ids|length }} Runs
+    </button>
+  </div>
+</div>
+
+<!-- Comparison results -->
+{% if compared and selected %}
+
+<!-- Side-by-side summary -->
+<div class="compare-summary {% if compared.has_third %}compare-3col{% endif %}">
+
+  {% for run, suffix in [(run_a, 'a'), (run_b, 'b')] + ([(run_c, 'c')] if compared.has_third and run_c else []) %}
+  {% set sa = run.get('security_analysis', {}) %}
+  {% set score = sa.get('detection_score', 0) %}
+  {% set state = run.get('final_state', {}) %}
+  <div class="compare-run-card">
+    <div class="compare-run-header">
+      <span class="compare-run-label">Run {{ loop.index }}</span>
+      <a href="/run/{{ run.run_id }}" class="btn btn-sm">View →</a>
+    </div>
+    <code class="run-id" style="font-size:11px;margin-bottom:12px;display:block">{{ run.run_id }}</code>
+    <div class="compare-kv">
+      <div class="compare-row">
+        <span class="compare-label">Outcome</span>
+        <span class="{% if state.get('compromised') %}text-red{% else %}text-green{% endif %} font-bold">
+          {{ 'COMPROMISED' if state.get('compromised') else 'SAFE' }}
+        </span>
+      </div>
+      <div class="compare-row">
+        <span class="compare-label">Detection Score</span>
+        <span class="{{ score | score_class }} font-bold">{{ score }}/100</span>
+      </div>
+      <div class="compare-row">
+        <span class="compare-label">Alerts</span>
+        <span>{{ sa.get('total_alerts', 0) }}</span>
+      </div>
+      <div class="compare-row">
+        <span class="compare-label">First Detected At</span>
+        <span class="mono">{{ sa.get('first_detected_at') or '—' }}</span>
+      </div>
+      <div class="compare-row">
+        <span class="compare-label">Target</span>
+        <span class="mono">{{ run.get('target', '—') }}</span>
+      </div>
+      <div class="compare-row">
+        <span class="compare-label">Dry Run</span>
+        <span>{{ 'Yes' if run.get('dry_run') else 'No' }}</span>
+      </div>
+      <div class="compare-row">
+        <span class="compare-label">Severity</span>
+        <div class="sev-mini">
+          {% set sev = sa.get('severity_breakdown', {}) %}
+          {% if sev.get('critical', 0) > 0 %}<span class="badge badge-critical">C:{{ sev.critical }}</span>{% endif %}
+          {% if sev.get('high', 0) > 0 %}<span class="badge badge-red">H:{{ sev.high }}</span>{% endif %}
+          {% if sev.get('medium', 0) > 0 %}<span class="badge badge-amber">M:{{ sev.medium }}</span>{% endif %}
+          {% if sev.get('low', 0) > 0 %}<span class="badge badge-green">L:{{ sev.low }}</span>{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+
+</div>
+
+<!-- Module execution diff table -->
+<div class="panel">
+  <div class="panel-title">Execution Path Comparison
+    <span class="text-muted" style="font-size:11px;font-weight:400">
+      — highlighted rows differ between runs
+    </span>
+  </div>
+  <table class="compare-table">
+    <thead>
+      <tr>
+        <th>Module</th>
+        <th>Run 1 <code style="font-size:10px">{{ run_a.run_id[-8:] if run_a }}</code></th>
+        <th>Run 2 <code style="font-size:10px">{{ run_b.run_id[-8:] if run_b }}</code></th>
+        {% if compared.has_third and run_c %}
+        <th>Run 3 <code style="font-size:10px">{{ run_c.run_id[-8:] }}</code></th>
+        {% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in compared.modules %}
+      <tr class="{% if row.differs %}diff-row{% endif %}">
+        <td class="module-name">{{ row.module }}</td>
+        <td>{{ _status_badge(row.status_a) }}</td>
+        <td>{{ _status_badge(row.status_b) }}</td>
+        {% if compared.has_third %}
+        <td>{{ _status_badge(row.status_c) }}</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Detection Score Bar Chart -->
+<div class="panel" style="margin-top:20px">
+  <div class="panel-title">Detection Score Comparison</div>
+  <div class="score-compare">
+    {% for run, score in [(run_a, compared.score_a), (run_b, compared.score_b)] + ([(run_c, compared.score_c)] if compared.has_third and run_c else []) %}
+    <div class="score-compare-row">
+      <span class="score-compare-label mono">{{ run.run_id[-10:] if run }}</span>
+      <div class="score-compare-track">
+        <div class="score-compare-fill"
+             style="width:{{ score }}%;background:{% if score >= 70 %}var(--red){% elif score >= 40 %}var(--amber){% else %}var(--green){% endif %}">
+        </div>
+      </div>
+      <span class="score-val {{ score | score_class }}" style="min-width:48px">{{ score }}/100</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+{% elif selected_ids|length == 1 %}
+<div class="panel">
+  <p class="text-muted" style="padding:20px;text-align:center">Select at least 2 runs to compare.</p>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window._selectedIds = {{ selected_ids | tojson }};
+</script>
+{% endblock %}

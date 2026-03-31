@@ -1,0 +1,33 @@
+# Adversary Simulation Framework — Default Scenario
+# ───────────────────────────────────────────────────
+# This file defines the full attack chain in sequence.
+# Run with: python main.py --scenario scenarios/default.yaml
+#
+# Modules are executed in order. Each module can skip itself
+# if its prerequisites (from context["results"]) are not met.
+
+name: "Full Kill-Chain Simulation"
+description: >
+  End-to-end adversary simulation covering reconnaissance,
+  initial access, execution, persistence, and exfiltration.
+
+modules:
+  - name: recon
+    description: "Network reconnaissance and host discovery"
+    mitre: "TA0043 / T1046"
+
+  - name: initial_access
+    description: "Phishing-based initial foothold"
+    mitre: "TA0001 / T1566"
+
+  - name: execution
+    description: "PowerShell payload execution"
+    mitre: "TA0002 / T1059.001"
+
+  - name: persistence
+    description: "Scheduled task for persistence"
+    mitre: "TA0003 / T1053.005"
+
+  - name: exfiltration
+    description: "Data collection and HTTPS exfiltration"
+    mitre: "TA0010 / T1048"

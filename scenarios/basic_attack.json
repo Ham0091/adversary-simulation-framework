@@ -1,0 +1,30 @@
+{
+  "name": "basic_attack",
+  "description": "Standard full kill-chain: recon → access → execution → persistence → exfiltration.",
+  "seed": 1234,
+  "target": "192.168.1.0/24",
+  "modules": [
+    "recon",
+    "initial_access",
+    "execution",
+    "persistence",
+    "exfiltration"
+  ],
+  "config": {
+    "recon": {
+      "success_rate": 0.95
+    },
+    "initial_access": {
+      "success_rate": 0.7
+    },
+    "execution": {
+      "success_rate": 0.8
+    },
+    "persistence": {
+      "success_rate": 0.85
+    },
+    "exfiltration": {
+      "success_rate": 0.75
+    }
+  }
+}
